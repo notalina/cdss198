@@ -1,5 +1,4 @@
 import React, { useRef, useEffect } from 'react';
-import { MouseState } from '../types';
 
 interface Ripple {
   x: number;
@@ -12,19 +11,19 @@ interface Ripple {
 }
 
 interface WaterCanvasProps {
-  mousePos: MouseState;
+  mouseRef: React.MutableRefObject<{ x: number; y: number }>;
 }
 
-export const WaterCanvas: React.FC<WaterCanvasProps> = ({ mousePos }) => {
+export const WaterCanvas: React.FC<WaterCanvasProps> = ({ mouseRef }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const ripplesRef = useRef<Ripple[]>([]);
-    const lastPos = useRef<MouseState>({ x: 0, y: 0 });
+    const lastRipplePos = useRef({ x: 0, y: 0 });
     const frameRef = useRef(0);
 
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { alpha: false }); // Optimize for no transparency on bg
         if (!ctx) return;
 
         let animationFrameId: number;
@@ -36,7 +35,6 @@ export const WaterCanvas: React.FC<WaterCanvasProps> = ({ mousePos }) => {
         window.addEventListener('resize', resize);
         resize();
 
-        // Ripple Creation
         const createRipple = (x: number, y: number, intensity: number) => {
             ripplesRef.current.push({
                 x, y,
@@ -44,62 +42,63 @@ export const WaterCanvas: React.FC<WaterCanvasProps> = ({ mousePos }) => {
                 radius: 0,
                 maxRadius: 40 + Math.random() * 60,
                 intensity: intensity,
-                speed: 1 + Math.random()
+                speed: 1.5 + Math.random()
             });
         };
 
         const render = () => {
             frameRef.current++;
-            // Clear canvas
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 1. Logic: Check mouse movement for new ripples
+            // We poll the ref here instead of listening to events to sync with draw cycle
+            const mx = mouseRef.current.x;
+            const my = mouseRef.current.y;
+            const dx = mx - lastRipplePos.current.x;
+            const dy = my - lastRipplePos.current.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
 
-            // 1. Draw Background Gradient (The Pond Water)
+            if (dist > 30) {
+                 createRipple(mx, my, 0.4);
+                 lastRipplePos.current = { x: mx, y: my };
+            }
+
+            // 2. Draw Background
             const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
             gradient.addColorStop(0, '#f5f5f4'); // Stone 100
             gradient.addColorStop(1, '#e7e5e4'); // Stone 200
             ctx.fillStyle = gradient;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // 2. Draw Subtle Noise/Texture Dots (Optional "Sand" at bottom)
-            if (frameRef.current % 1 === 0) {
-                 // Static noise can be expensive to draw every frame. 
-                 // We rely on CSS overlay for noise instead.
-            }
-
-            // 3. Update and Draw Ripples
+            // 3. Draw Ripples
             ctx.lineWidth = 1.5;
             
-            // Filter out dead ripples in place to avoid garbage collection spikes if possible, 
-            // but splice is fine for this scale.
             for (let i = ripplesRef.current.length - 1; i >= 0; i--) {
                 const ripple = ripplesRef.current[i];
                 ripple.age++;
                 ripple.radius += ripple.speed;
                 
-                // Opacity fades as it gets older
-                const lifePercent = ripple.age / 120;
-                const alpha = Math.max(0, (1 - lifePercent) * ripple.intensity * 0.4);
+                const lifePercent = ripple.age / 100;
+                const alpha = Math.max(0, (1 - lifePercent) * ripple.intensity);
 
                 if (lifePercent >= 1) {
                     ripplesRef.current.splice(i, 1);
                     continue;
                 }
 
-                // Inner Ring
                 ctx.beginPath();
                 ctx.arc(ripple.x, ripple.y, ripple.radius, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(6, 78, 59, ${alpha})`; // Emerald-900 tint
+                ctx.strokeStyle = `rgba(6, 78, 59, ${alpha * 0.5})`; // Emerald tint
                 ctx.stroke();
                 
-                // Outer Echo Ring (slower)
+                // Secondary ring
                 ctx.beginPath();
-                ctx.arc(ripple.x, ripple.y, ripple.radius * 0.8, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(6, 78, 59, ${alpha * 0.5})`;
+                ctx.arc(ripple.x, ripple.y, ripple.radius * 0.75, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(6, 78, 59, ${alpha * 0.2})`;
                 ctx.stroke();
             }
 
-            // 4. Random ambient ripples (Raindrops or Fish)
-            if (Math.random() > 0.98) { // Rare
+            // 4. Random Ambient Ripples
+            if (Math.random() > 0.97) {
                 createRipple(
                     Math.random() * canvas.width,
                     Math.random() * canvas.height,
@@ -116,31 +115,7 @@ export const WaterCanvas: React.FC<WaterCanvasProps> = ({ mousePos }) => {
             window.removeEventListener('resize', resize);
             cancelAnimationFrame(animationFrameId);
         };
-    }, []);
-
-    // Effect to trigger ripples on mouse move
-    useEffect(() => {
-        const dx = mousePos.x - lastPos.current.x;
-        const dy = mousePos.y - lastPos.current.y;
-        const dist = Math.sqrt(dx*dx + dy*dy);
-
-        // Only create ripple if moved enough pixels
-        if (dist > 25) {
-            const canvas = canvasRef.current;
-            if(canvas) {
-                ripplesRef.current.push({
-                    x: mousePos.x,
-                    y: mousePos.y,
-                    age: 0,
-                    radius: 5,
-                    maxRadius: 50,
-                    intensity: 0.3,
-                    speed: 1.5
-                });
-            }
-            lastPos.current = mousePos;
-        }
-    }, [mousePos]);
+    }, [mouseRef]);
 
     return <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none z-0" />;
 };

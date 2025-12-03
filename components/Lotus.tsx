@@ -3,11 +3,15 @@ import { Topic } from '../types';
 
 interface LotusProps {
   topic: Topic;
+  index: number;
   onClick: (topic: Topic) => void;
 }
 
-export const Lotus: React.FC<LotusProps> = ({ topic, onClick }) => {
+export const Lotus: React.FC<LotusProps> = ({ topic, index, onClick }) => {
   const [isHovered, setIsHovered] = useState(false);
+  
+  // Random animation delay based on index so they don't bob in sync
+  const animationDelay = `${index * 0.7}s`;
 
   return (
     <div 
@@ -20,7 +24,11 @@ export const Lotus: React.FC<LotusProps> = ({ topic, onClick }) => {
         onClick(topic);
       }}
     >
-      <div className="relative w-24 h-24 md:w-32 md:h-32 lg:w-40 lg:h-40 flex items-center justify-center">
+      {/* Inner wrapper for Floating Animation */}
+      <div 
+        className="relative w-24 h-24 md:w-32 md:h-32 lg:w-40 lg:h-40 flex items-center justify-center animate-float"
+        style={{ animationDelay }}
+      >
         
         {/* The Lily Pad (Base) */}
         <svg viewBox="0 0 100 100" className="absolute w-full h-full text-emerald-900/40 transition-transform duration-1000 ease-out group-hover:scale-110 group-hover:rotate-3">
@@ -65,7 +73,7 @@ export const Lotus: React.FC<LotusProps> = ({ topic, onClick }) => {
         {/* Label (Only visible on hover) */}
         <div className={`absolute top-[80%] left-1/2 transform -translate-x-1/2 transition-all duration-700 ${isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'}`}>
             <div className="bg-stone-50/90 backdrop-blur-md px-4 py-2 rounded-sm border-l-2 border-rose-800 shadow-lg text-stone-800 font-serif whitespace-nowrap min-w-max">
-                <span className="block text-xs uppercase tracking-widest text-rose-900/60 mb-1">Click to reflect</span>
+                <span className="block text-[10px] uppercase tracking-widest text-rose-900/60 mb-1">Click to reflect</span>
                 <span className="text-base font-medium">{topic.title}</span>
             </div>
         </div>

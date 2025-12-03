@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { REFLECTION_TOPICS } from './constants';
-import { Topic, MouseState, VelocityState } from './types';
+import { Topic } from './types';
 import { SeaOtter } from './components/SeaOtter';
 import { Lotus } from './components/Lotus';
 import { ReflectionModal } from './components/ReflectionModal';
@@ -8,40 +8,37 @@ import { WaterCanvas } from './components/WaterCanvas';
 import { SvgFilters } from './components/SvgFilters';
 
 export default function App() {
-  const [mousePos, setMousePos] = useState<MouseState>({ x: 0, y: 0 });
-  const [velocity, setVelocity] = useState<VelocityState>({ x: 0, y: 0 });
-  const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
+  // We use refs for raw inputs to avoid re-renders on every mouse move
+  const mouseRef = useRef({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
   
-  // Custom cursor movement logic
+  // We only store the "Otter's" interpolated position in state for rendering
+  // Initializing off-center to prevent "teleporting" look on load
+  const [otterPos, setOtterPos] = useState({ x: -100, y: -100 });
+  const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
+  const [isMobile, setIsMobile] = useState(false);
+  
+  // Initialize and handle resize
   useEffect(() => {
-    let lastTime = performance.now();
-    let lastMouse = { x: 0, y: 0 };
+    const checkMobile = () => setIsMobile(window.innerWidth < 768);
+    checkMobile();
     
+    // Set initial mouse pos to center
+    mouseRef.current = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    setOtterPos({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  // Event Listeners for raw input (updating Refs only)
+  useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
-      const currentTime = performance.now();
-      
-      const vX = e.clientX - lastMouse.x;
-      const vY = e.clientY - lastMouse.y;
-      
-      setMousePos({ x: e.clientX, y: e.clientY });
-      setVelocity({ x: vX, y: vY });
-      
-      lastMouse = { x: e.clientX, y: e.clientY };
-      lastTime = currentTime;
+      mouseRef.current = { x: e.clientX, y: e.clientY };
     };
 
-    // Handle Touch for mobile (simplified, just moves otter to touch point)
     const handleTouchMove = (e: TouchEvent) => {
        const touch = e.touches[0];
-       const currentTime = performance.now();
-       const vX = touch.clientX - lastMouse.x;
-       const vY = touch.clientY - lastMouse.y;
-       
-       setMousePos({ x: touch.clientX, y: touch.clientY });
-       setVelocity({ x: vX, y: vY });
-       
-       lastMouse = { x: touch.clientX, y: touch.clientY };
-       lastTime = currentTime;
+       mouseRef.current = { x: touch.clientX, y: touch.clientY };
     };
 
     window.addEventListener('mousemove', handleMouseMove);
@@ -53,10 +50,40 @@ export default function App() {
     };
   }, []);
 
+  // Animation Loop: Smoothly interpolate Otter position towards Mouse Ref
+  useEffect(() => {
+    let rafId: number;
+    
+    const loop = () => {
+      setOtterPos((prev) => {
+        const target = mouseRef.current;
+        const dx = target.x - prev.x;
+        const dy = target.y - prev.y;
+        
+        // Linear Interpolation (Lerp) factor (0.1 = smooth, 0.9 = instant)
+        const ease = 0.08; 
+        
+        // If very close, snap to avoid micro-jitters
+        if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
+            return prev;
+        }
+
+        return {
+          x: prev.x + dx * ease,
+          y: prev.y + dy * ease
+        };
+      });
+      
+      rafId = requestAnimationFrame(loop);
+    };
+    
+    loop();
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
   return (
     <div className="relative w-full h-screen overflow-hidden bg-stone-100 font-serif cursor-none select-none">
       
-      {/* Global CSS for Animations and Fonts */}
       <style>{`
         .font-serif {
           font-family: 'Noto Serif SC', 'Playfair Display', serif;
@@ -78,7 +105,7 @@ export default function App() {
         }
 
         .animate-fade-in-up {
-            animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            animation: fadeInUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
 
         @keyframes fadeInUp {
@@ -91,13 +118,12 @@ export default function App() {
         }
       `}</style>
       
-      {/* SVG Filters Definition */}
       <SvgFilters />
       
-      {/* Dynamic Background */}
-      <WaterCanvas mousePos={mousePos} />
+      {/* Water Canvas receives raw mouse ref for instant ripples */}
+      <WaterCanvas mouseRef={mouseRef} />
       
-      {/* Noise Overlay for Texture */}
+      {/* Noise Overlay */}
       <div className="fixed inset-0 opacity-[0.04] pointer-events-none z-40 mix-blend-multiply" 
            style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E")` }}>
       </div>
@@ -115,7 +141,7 @@ export default function App() {
         </div>
       </div>
       
-      {/* Instructions Overlay (Fades out gently) */}
+      {/* Instructions Overlay */}
       <div className="absolute bottom-10 left-10 z-30 pointer-events-none animate-pulse hidden md:block">
         <p className="text-stone-400/80 italic text-sm tracking-wider font-serif">
             Be the water. Move the otter. <br/>
@@ -125,10 +151,11 @@ export default function App() {
 
       {/* Lotus Container */}
       <div className="relative w-full h-full z-10">
-        {REFLECTION_TOPICS.map((topic) => (
+        {REFLECTION_TOPICS.map((topic, index) => (
           <Lotus 
             key={topic.id} 
             topic={topic} 
+            index={index}
             onClick={setActiveTopic} 
           />
         ))}
@@ -142,10 +169,11 @@ export default function App() {
         />
       )}
 
-      {/* The Sea Otter (Mouse Follower) - Only show on devices with hover capability usually, but we show always for visual fun */}
-      <div className="hidden md:block">
-         <SeaOtter mousePos={mousePos} velocity={velocity} />
-      </div>
+      {/* The Sea Otter - follows smooth 'otterPos' */}
+      {/* Hidden on mobile to avoid obscuring touch targets */}
+      {!isMobile && (
+         <SeaOtter pos={otterPos} />
+      )}
 
     </div>
   );
